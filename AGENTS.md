@@ -35,6 +35,11 @@ Only provider-agnostic code: the record, the filter rules and the Ion writer. No
 The Ion record is the contract read downstream. Adding, renaming or changing the meaning of a field
 of `CloudResource` requires bumping `CloudResourceWriter.SCHEMA_VERSION`.
 
+### Consumer obligations
+
+- `CloudResourceWriter.write` emits the `records` counter: the consuming task declares it with `@Metric`.
+- Pass the raw region: the record turns a blank region into `null`, so do not map global resources to `""`.
+
 ### Release order
 
 Release this library before bumping the version pinned by the plugins. During development, consumers
