@@ -1,4 +1,4 @@
-package io.kestra.plugin.cloudproviders;
+package io.kestra.plugin.cloudproviders.shared;
 
 import java.net.URI;
 import java.util.List;
@@ -11,7 +11,7 @@ import lombok.Getter;
 
 @Builder
 @Getter
-public class FetchOutput implements Output {
+public class ResourceFetchOutput implements Output {
     @Schema(title = "URI of the Ion file with one record per resource")
     private final URI uri;
 

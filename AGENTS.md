@@ -6,10 +6,10 @@ This is a **library**, not an installable Kestra plugin. It produces no plugin j
 no `@Plugin` classes, no plugin doc/icons/metadata), and it is not indexed by the Kestra plugin
 registry (`generate-shadowjar: false`, `skip-indexing: true` in CI).
 
-- Provides the resource contract under `io.kestra.plugin.cloudproviders`, consumed by the resource
+- Provides the resource contract under `io.kestra.plugin.cloudproviders.shared`, consumed by the resource
   `Fetch` tasks of `plugin-aws`, `plugin-gcp` and `plugin-azure`.
 - Includes: `CloudResource`, `CloudProvider`, `ResourceFilterInterface`, `ResourceFilter`,
-  `CloudResourceWriter`, `FetchOutput`.
+  `CloudResourceService`, `ResourceFetchOutput`.
 
 ## Why
 
@@ -33,11 +33,11 @@ Only provider-agnostic code: the record, the filter rules and the Ion writer. No
 ### Contract changes
 
 The Ion record is the contract read downstream. Adding, renaming or changing the meaning of a field
-of `CloudResource` requires bumping `CloudResourceWriter.SCHEMA_VERSION`.
+of `CloudResource` requires bumping `CloudResourceService.SCHEMA_VERSION`.
 
 ### Consumer obligations
 
-- `CloudResourceWriter.write` emits the `records` counter: the consuming task declares it with `@Metric`.
+- `CloudResourceService.write` emits the `records` counter: the consuming task declares it with `@Metric`.
 - Pass the raw region: the record turns a blank region into `null`, so do not map global resources to `""`.
 
 ### Release order
@@ -49,11 +49,11 @@ resolve it from `mavenLocal()` after `./gradlew publishToMavenLocal`.
 
 ```
 plugin-cloud-providers-lib/
-├── src/main/java/io/kestra/plugin/cloudproviders/
+├── src/main/java/io/kestra/plugin/cloudproviders/shared/
 │   ├── CloudProvider.java
 │   ├── CloudResource.java
-│   ├── CloudResourceWriter.java
-│   ├── FetchOutput.java
+│   ├── CloudResourceService.java
+│   ├── ResourceFetchOutput.java
 │   ├── ResourceFilter.java
 │   └── ResourceFilterInterface.java
 ├── build.gradle

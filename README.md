@@ -39,11 +39,11 @@
 
 This is a **library**, not an installable Kestra plugin. It holds the contract shared by the resource `Fetch`
 tasks of [`plugin-aws`](https://github.com/kestra-io/plugin-aws), [`plugin-gcp`](https://github.com/kestra-io/plugin-gcp)
-and [`plugin-azure`](https://github.com/kestra-io/plugin-azure), under `io.kestra.plugin.cloudproviders`:
+and [`plugin-azure`](https://github.com/kestra-io/plugin-azure), under `io.kestra.plugin.cloudproviders.shared`:
 
 - `CloudResource`: the record written once per resource.
 - `ResourceFilterInterface` and `ResourceFilter`: the common filter properties and their matching rules.
-- `CloudResourceWriter` and `FetchOutput`: writes the records of every scope as one Ion file and reports per-scope status.
+- `CloudResourceService` and `ResourceFetchOutput`: writes the records of every scope as one Ion file and reports per-scope status.
 
 It has no cloud SDK dependency. Each plugin calls its provider API and maps the results to `CloudResource`.
 Consumers declare `api 'io.kestra.plugin:plugin-cloud-providers-lib:<version>'`. Release this library first, then bump

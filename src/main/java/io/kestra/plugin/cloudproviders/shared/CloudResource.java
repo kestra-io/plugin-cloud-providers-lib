@@ -1,4 +1,4 @@
-package io.kestra.plugin.cloudproviders;
+package io.kestra.plugin.cloudproviders.shared;
 
 import java.time.Instant;
 import java.util.Map;
@@ -8,7 +8,7 @@ import lombok.Builder;
 import lombok.Value;
 import lombok.extern.jackson.Jacksonized;
 
-// The Ion contract shared by the AWS, GCP and Azure Fetch tasks: bump CloudResourceWriter.SCHEMA_VERSION on any change.
+// The Ion contract shared by the AWS, GCP and Azure Fetch tasks: bump CloudResourceService.SCHEMA_VERSION on any change.
 @Value
 public class CloudResource {
     @Schema(title = "Cloud provider")

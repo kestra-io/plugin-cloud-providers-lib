@@ -1,4 +1,4 @@
-package io.kestra.plugin.cloudproviders;
+package io.kestra.plugin.cloudproviders.shared;
 
 import java.time.Duration;
 import java.util.HashMap;
@@ -7,7 +7,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
-import io.kestra.plugin.cloudproviders.ResourceFilter.Decision;
+import io.kestra.plugin.cloudproviders.shared.ResourceFilter.Decision;
 
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;

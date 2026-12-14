@@ -1,4 +1,4 @@
-package io.kestra.plugin.cloudproviders;
+package io.kestra.plugin.cloudproviders.shared;
 
 import java.io.BufferedOutputStream;
 import java.io.FileOutputStream;
@@ -14,10 +14,10 @@ import io.kestra.core.serializers.FileSerde;
 
 import reactor.core.publisher.Flux;
 
-public final class CloudResourceWriter {
+public final class CloudResourceService {
     public static final int SCHEMA_VERSION = 1;
 
-    private CloudResourceWriter() {
+    private CloudResourceService() {
     }
 
     // resources must be lazy, so pages stop being fetched once maxResults is reached.
@@ -25,7 +25,7 @@ public final class CloudResourceWriter {
     }
 
     // Emits the "records" counter, which the consuming task must declare with @Metric.
-    public static FetchOutput write(
+    public static ResourceFetchOutput write(
         RunContext runContext,
         ResourceFilter filter,
         Predicate<CloudResource> isDefault,
@@ -71,7 +71,7 @@ public final class CloudResourceWriter {
             size = FileSerde.writeAll(output, rows).block();
         }
 
-        if (states.stream().allMatch(state -> state.status == FetchOutput.Status.FAILED)) {
+        if (states.stream().allMatch(state -> state.status == ResourceFetchOutput.Status.FAILED)) {
             var first = states.getFirst().error;
             states.stream()
                 .skip(1)
@@ -82,17 +82,17 @@ public final class CloudResourceWriter {
 
         if (truncated.get()) {
             states.stream()
-                .filter(state -> state.status == FetchOutput.Status.PARTIAL && state.error == null)
+                .filter(state -> state.status == ResourceFetchOutput.Status.PARTIAL && state.error == null)
                 .forEach(state -> state.stopReason = "Stopped because maxResults was reached.");
         }
 
         var scopeResults = states.stream().map(ScopeState::toResult).toList();
-        var isComplete = !truncated.get() && scopeResults.stream().allMatch(result -> result.getStatus() == FetchOutput.Status.COMPLETE);
+        var isComplete = !truncated.get() && scopeResults.stream().allMatch(result -> result.getStatus() == ResourceFetchOutput.Status.COMPLETE);
 
         runContext.metric(Counter.of("records", size));
         runContext.logger().info("Wrote {} resources from {} scopes, complete: {}", size, scopes.size(), isComplete);
 
-        return FetchOutput.builder()
+        return ResourceFetchOutput.builder()
             .uri(runContext.storage().putFile(tempFile))
             .size(size)
             .truncated(truncated.get())
@@ -105,9 +105,9 @@ public final class CloudResourceWriter {
     private static Flux<CloudResource> track(RunContext runContext, Scope scope, ScopeState state) {
         return scope.resources()
             .doOnNext(resource -> state.fetched++)
-            .doOnComplete(() -> state.status = FetchOutput.Status.COMPLETE)
+            .doOnComplete(() -> state.status = ResourceFetchOutput.Status.COMPLETE)
             .onErrorResume(Exception.class, error -> {
-                state.status = state.fetched == 0 ? FetchOutput.Status.FAILED : FetchOutput.Status.PARTIAL;
+                state.status = state.fetched == 0 ? ResourceFetchOutput.Status.FAILED : ResourceFetchOutput.Status.PARTIAL;
                 state.error = error;
                 state.stopReason = Objects.requireNonNullElse(error.getMessage(), error.getClass().getName());
                 runContext.logger().warn("Failed to fetch resources of scope '{}' after {} resources.", scope.name(), state.fetched, error);
@@ -119,7 +119,7 @@ public final class CloudResourceWriter {
     private static final class ScopeState {
         private final String name;
         // Stays PARTIAL when maxResults cancels the scope before it completes.
-        private FetchOutput.Status status = FetchOutput.Status.PARTIAL;
+        private ResourceFetchOutput.Status status = ResourceFetchOutput.Status.PARTIAL;
         private long fetched;
         private Exception error;
         private String stopReason;
@@ -128,8 +128,8 @@ public final class CloudResourceWriter {
             this.name = name;
         }
 
-        private FetchOutput.ScopeResult toResult() {
-            return FetchOutput.ScopeResult.builder()
+        private ResourceFetchOutput.ScopeResult toResult() {
+            return ResourceFetchOutput.ScopeResult.builder()
                 .scope(name)
                 .status(status)
                 .error(stopReason)
