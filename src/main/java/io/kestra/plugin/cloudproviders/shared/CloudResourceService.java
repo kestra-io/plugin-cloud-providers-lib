@@ -110,7 +110,7 @@ public final class CloudResourceService {
                 state.status = state.fetched == 0 ? ResourceFetchOutput.Status.FAILED : ResourceFetchOutput.Status.PARTIAL;
                 state.error = error;
                 state.stopReason = Objects.requireNonNullElse(error.getMessage(), error.getClass().getName());
-                runContext.logger().warn("Failed to fetch resources of scope '{}' after {} resources.", scope.name(), state.fetched, error);
+                runContext.logger().warn("Scope '{}' failed after {} resources were fetched: {}", scope.name(), state.fetched, state.stopReason);
                 return Flux.empty();
             });
     }
