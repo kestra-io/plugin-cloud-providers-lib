@@ -15,7 +15,11 @@ public class FetchOutput implements Output {
     @Schema(title = "URI of the Ion file with one record per resource")
     private final URI uri;
 
-    @Schema(title = "Number of records written", description = "Includes the ID-only rows of excluded resources.")
+    @Schema(
+        title = "Number of records written",
+        description = """
+            Includes the ID-only rows of excluded resources."""
+    )
     private final Long size;
 
     @Schema(title = "Whether `maxResults` stopped the fetch before the end")
@@ -23,7 +27,9 @@ public class FetchOutput implements Output {
 
     @Schema(
         title = "Whether every scope was fully fetched",
-        description = "When `false`, a resource missing from the file may still exist: do not treat it as deleted."
+        description = """
+            When `false`, a resource missing from the file may still exist: do not treat it as deleted.
+            Covers only the types kept by `includeTypes` and `excludeTypes`: resources of other types are never written."""
     )
     private final Boolean complete;
 
@@ -36,13 +42,23 @@ public class FetchOutput implements Output {
     @Builder
     @Getter
     public static class ScopeResult {
-        @Schema(title = "Scope", description = "AWS view ARN, GCP project, folder or organization, or Azure subscription ID.")
+        @Schema(
+            title = "Scope",
+            description = """
+                AWS view ARN, GCP project, folder or organization, or Azure subscription ID."""
+        )
         private final String scope;
 
-        @Schema(title = "Fetch status of the scope")
+        @Schema(
+            title = "Fetch status of the scope",
+            description = """
+                `COMPLETE`: every resource was read.
+                `PARTIAL`: an error or `maxResults` stopped the scope after it started, or `maxResults` was reached before it started.
+                `FAILED`: an error happened before any resource was read."""
+        )
         private final Status status;
 
-        @Schema(title = "Error message when the scope was not fully fetched")
+        @Schema(title = "Why the scope was not fully fetched")
         private final String error;
     }
 

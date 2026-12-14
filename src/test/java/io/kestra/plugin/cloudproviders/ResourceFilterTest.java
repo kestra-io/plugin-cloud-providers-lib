@@ -1,5 +1,7 @@
 package io.kestra.plugin.cloudproviders;
 
+import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -10,6 +12,7 @@ import io.kestra.plugin.cloudproviders.ResourceFilter.Decision;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 class ResourceFilterTest {
 
@@ -43,6 +46,36 @@ class ResourceFilterTest {
         assertThat(ResourceFilter.globMatches("a.b", "axb"), is(false));
         assertThat(ResourceFilter.globMatches("(.*)", "anything"), is(false));
         assertThat(ResourceFilter.globMatches("*", null), is(false));
+    }
+
+    @Test
+    void starsMatchAnySequenceIncludingEmpty() {
+        assertThat(ResourceFilter.globMatches("*role*", "iam:Role"), is(true));
+        assertThat(ResourceFilter.globMatches("ec2:*", "ec2:"), is(true));
+        assertThat(ResourceFilter.globMatches("*a*b", "xaxxbyb"), is(true));
+        assertThat(ResourceFilter.globMatches("*a*b", "xaxxby"), is(false));
+        assertThat(ResourceFilter.globMatches("", ""), is(true));
+        assertThat(ResourceFilter.globMatches("", "x"), is(false));
+    }
+
+    @Test
+    void manyStarsDoNotBacktrackExponentially() {
+        var glob = "%sX".formatted("*?".repeat(30));
+
+        var isMatch = assertTimeoutPreemptively(Duration.ofSeconds(1),
+            () -> ResourceFilter.globMatches(glob, "microsoft.network/networksecuritygroups/securityrules"));
+
+        assertThat(isMatch, is(false));
+    }
+
+    @Test
+    void labelWithoutValueIsRejected() {
+        var labels = new HashMap<String, String>();
+        labels.put("env", null);
+
+        var error = assertThrows(IllegalArgumentException.class, () -> filter(List.of(), List.of(), labels, Map.of()));
+
+        assertThat(error.getMessage(), is("labels.env has no value. Set a value or remove the key."));
     }
 
     @Test

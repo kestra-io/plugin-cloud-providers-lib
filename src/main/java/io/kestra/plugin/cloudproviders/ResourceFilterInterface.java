@@ -8,28 +8,27 @@ import io.kestra.core.models.property.Property;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 
-/**
- * Filter properties shared by the AWS, GCP and Azure resource {@code Fetch} tasks, so the three tasks expose the same names
- * and documentation.
- */
 public interface ResourceFilterInterface {
     @Schema(
         title = "Resource types to fetch",
-        description = "Provider native types. Supports `*` and `?` globs, case-insensitive. When empty, every type is fetched."
+        description = """
+            Provider native types. Supports `*` and `?` globs, case-insensitive. When empty, every type is fetched."""
     )
     @PluginProperty(group = "processing")
     Property<List<String>> getIncludeTypes();
 
     @Schema(
         title = "Resource types to skip",
-        description = "Provider native types. Supports `*` and `?` globs, case-insensitive. Applied after `includeTypes`. Skipped resources are not written."
+        description = """
+            Provider native types. Supports `*` and `?` globs, case-insensitive. Applied after `includeTypes`. Skipped resources are not written."""
     )
     @PluginProperty(group = "processing")
     Property<List<String>> getExcludeTypes();
 
     @Schema(
         title = "Whether to include default and auto-created resources",
-        description = "Default networks, service-linked roles and platform-managed resources. When `false`, they are written as ID-only rows with `excluded: true`.",
+        description = """
+            Default networks, service-linked roles and platform-managed resources. When `false`, they are written as ID-only rows with `excluded: true`.""",
         defaultValue = "false"
     )
     @PluginProperty(group = "processing")
@@ -37,21 +36,24 @@ public interface ResourceFilterInterface {
 
     @Schema(
         title = "Labels a resource must have",
-        description = "A resource must carry all these tags or labels with the same values. Other resources are written as ID-only rows with `excluded: true`."
+        description = """
+            A resource must carry all these tags or labels with the same values. Other resources are written as ID-only rows with `excluded: true`."""
     )
     @PluginProperty(group = "processing")
     Property<Map<String, String>> getLabels();
 
     @Schema(
         title = "Labels that exclude a resource",
-        description = "A resource carrying any of these tags or labels with the same value is written as an ID-only row with `excluded: true`."
+        description = """
+            A resource carrying any of these tags or labels with the same value is written as an ID-only row with `excluded: true`."""
     )
     @PluginProperty(group = "processing")
     Property<Map<String, String>> getExcludeLabels();
 
     @Schema(
         title = "Maximum number of rows to write",
-        description = "Safety cap. When reached, the fetch stops and the output reports `truncated: true` and `complete: false`."
+        description = """
+            Safety cap. When reached, the fetch stops and the output reports `truncated: true` and `complete: false`."""
     )
     @PluginProperty(group = "processing")
     Property<Integer> getMaxResults();

@@ -4,6 +4,7 @@ import java.io.BufferedOutputStream;
 import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 
@@ -13,28 +14,17 @@ import io.kestra.core.serializers.FileSerde;
 
 import reactor.core.publisher.Flux;
 
-/**
- * Filters the resources of every scope and writes them as one Ion file in internal storage.
- */
 public final class CloudResourceWriter {
     public static final int SCHEMA_VERSION = 1;
 
     private CloudResourceWriter() {
     }
 
-    /**
-     * @param resources must be lazy (for example {@code Flux.defer} or a paginator), so pages stop being fetched once
-     *                  {@code maxResults} is reached
-     */
+    // resources must be lazy, so pages stop being fetched once maxResults is reached.
     public record Scope(String name, Flux<CloudResource> resources) {
     }
 
-    /**
-     * Scopes are fetched one after the other. A scope that fails is reported in the output and the next one is fetched.
-     *
-     * @param isDefault tells which resources are default or auto-created for this provider
-     * @throws Exception the error of the first scope when every scope failed
-     */
+    // Emits the "records" counter, which the consuming task must declare with @Metric.
     public static FetchOutput write(
         RunContext runContext,
         ResourceFilter filter,
@@ -47,12 +37,12 @@ public final class CloudResourceWriter {
 
         var states = scopes.stream().map(scope -> new ScopeState(scope.name())).toList();
         var tracked = new ArrayList<Flux<CloudResource>>(scopes.size());
-        for (int i = 0; i < scopes.size(); i++) {
+        for (var i = 0; i < scopes.size(); i++) {
             tracked.add(track(runContext, scopes.get(i), states.get(i)));
         }
 
-        Flux<CloudResource> rows = Flux.concat(tracked)
-            .handle((resource, sink) -> {
+        var rows = Flux.concat(tracked)
+            .<CloudResource>handle((resource, sink) -> {
                 switch (filter.decide(resource, isDefault.test(resource))) {
                     case KEEP -> sink.next(resource);
                     case EXCLUDE -> sink.next(resource.toExcluded());
@@ -83,15 +73,21 @@ public final class CloudResourceWriter {
 
         if (states.stream().allMatch(state -> state.status == FetchOutput.Status.FAILED)) {
             var first = states.getFirst().error;
-            states.stream().skip(1).forEach(state -> first.addSuppressed(state.error));
-            if (first instanceof Exception exception) {
-                throw exception;
-            }
-            throw (Error) first;
+            states.stream()
+                .skip(1)
+                .filter(state -> state.error != first)
+                .forEach(state -> first.addSuppressed(state.error));
+            throw first;
+        }
+
+        if (truncated.get()) {
+            states.stream()
+                .filter(state -> state.status == FetchOutput.Status.PARTIAL && state.error == null)
+                .forEach(state -> state.stopReason = "Stopped because maxResults was reached.");
         }
 
         var scopeResults = states.stream().map(ScopeState::toResult).toList();
-        boolean isComplete = !truncated.get() && scopeResults.stream().allMatch(result -> result.getStatus() == FetchOutput.Status.COMPLETE);
+        var isComplete = !truncated.get() && scopeResults.stream().allMatch(result -> result.getStatus() == FetchOutput.Status.COMPLETE);
 
         runContext.metric(Counter.of("records", size));
         runContext.logger().info("Wrote {} resources from {} scopes, complete: {}", size, scopes.size(), isComplete);
@@ -110,21 +106,23 @@ public final class CloudResourceWriter {
         return scope.resources()
             .doOnNext(resource -> state.fetched++)
             .doOnComplete(() -> state.status = FetchOutput.Status.COMPLETE)
-            .onErrorResume(error -> {
+            .onErrorResume(Exception.class, error -> {
                 state.status = state.fetched == 0 ? FetchOutput.Status.FAILED : FetchOutput.Status.PARTIAL;
                 state.error = error;
-                runContext.logger().warn("Failed to fetch resources of scope '{}' after {} resources: {}", scope.name(), state.fetched, error.getMessage());
+                state.stopReason = Objects.requireNonNullElse(error.getMessage(), error.getClass().getName());
+                runContext.logger().warn("Failed to fetch resources of scope '{}' after {} resources.", scope.name(), state.fetched, error);
                 return Flux.empty();
             });
     }
 
-    // Scopes run sequentially on the calling thread, so plain fields are enough.
+    // Reactive signals are serial and block() publishes the last writes, so plain fields are enough.
     private static final class ScopeState {
         private final String name;
         // Stays PARTIAL when maxResults cancels the scope before it completes.
         private FetchOutput.Status status = FetchOutput.Status.PARTIAL;
         private long fetched;
-        private Throwable error;
+        private Exception error;
+        private String stopReason;
 
         private ScopeState(String name) {
             this.name = name;
@@ -134,7 +132,7 @@ public final class CloudResourceWriter {
             return FetchOutput.ScopeResult.builder()
                 .scope(name)
                 .status(status)
-                .error(error == null ? null : error.getMessage())
+                .error(stopReason)
                 .build();
         }
     }

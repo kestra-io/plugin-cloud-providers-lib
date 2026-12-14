@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 
@@ -91,19 +92,38 @@ class CloudResourceWriterTest {
     void maxResultsTruncatesAndStopsReadingTheSource() throws Exception {
         var runContext = runContextFactory.of();
         var filter = new ResourceFilter(List.of(), List.of(), false, Map.of(), Map.of(), 2);
+        var emitted = new AtomicInteger();
         var neverRead = Flux.<CloudResource>defer(() -> {
             throw new AssertionError("The second scope must not be fetched once maxResults is reached.");
         });
 
         var output = CloudResourceWriter.write(runContext, filter, r -> false, List.of(
-            new CloudResourceWriter.Scope("a", Flux.range(0, 1_000).map(i -> resource("arn:" + i))),
+            new CloudResourceWriter.Scope("a", Flux.range(0, 1_000).map(i -> resource("arn:%d".formatted(i))).doOnNext(r -> emitted.incrementAndGet())),
             new CloudResourceWriter.Scope("b", neverRead)
+        ));
+
+        assertThat(emitted.get(), is(3));
+        assertThat(output.getSize(), is(2L));
+        assertThat(output.getTruncated(), is(true));
+        assertThat(output.getComplete(), is(false));
+        assertThat(output.getScopes().getFirst().getStatus(), is(Status.PARTIAL));
+        assertThat(output.getScopes().get(1).getStatus(), is(Status.PARTIAL));
+        assertThat(output.getScopes().get(1).getError(), is("Stopped because maxResults was reached."));
+    }
+
+    @Test
+    void maxResultsReachedAtScopeBoundaryTruncatesOnTheNextScope() throws Exception {
+        var runContext = runContextFactory.of();
+        var filter = new ResourceFilter(List.of(), List.of(), false, Map.of(), Map.of(), 2);
+
+        var output = CloudResourceWriter.write(runContext, filter, r -> false, List.of(
+            new CloudResourceWriter.Scope("a", Flux.just(resource("arn:1"), resource("arn:2"))),
+            new CloudResourceWriter.Scope("b", Flux.just(resource("arn:3")))
         ));
 
         assertThat(output.getSize(), is(2L));
         assertThat(output.getTruncated(), is(true));
-        assertThat(output.getComplete(), is(false));
-        assertThat(output.getScopes().get(0).getStatus(), is(Status.PARTIAL));
+        assertThat(output.getScopes().getFirst().getStatus(), is(Status.COMPLETE));
         assertThat(output.getScopes().get(1).getStatus(), is(Status.PARTIAL));
     }
 
@@ -132,8 +152,8 @@ class CloudResourceWriterTest {
 
         assertThat(output.getSize(), is(2L));
         assertThat(output.getComplete(), is(false));
-        assertThat(output.getScopes().get(0).getStatus(), is(Status.PARTIAL));
-        assertThat(output.getScopes().get(0).getError(), is("Throttled."));
+        assertThat(output.getScopes().getFirst().getStatus(), is(Status.PARTIAL));
+        assertThat(output.getScopes().getFirst().getError(), is("Throttled."));
         assertThat(output.getScopes().get(1).getStatus(), is(Status.FAILED));
         assertThat(output.getScopes().get(1).getError(), is("Access denied."));
         assertThat(output.getScopes().get(2).getStatus(), is(Status.COMPLETE));
@@ -150,6 +170,31 @@ class CloudResourceWriterTest {
 
         assertThat(error.getMessage(), is("Access denied on a."));
         assertThat(error.getSuppressed().length, is(1));
+    }
+
+    @Test
+    void sameErrorInEveryScopeIsThrownWithoutSelfSuppression() {
+        var runContext = runContextFactory.of();
+        var shared = new IllegalStateException("Client creation failed.");
+
+        var error = assertThrows(IllegalStateException.class, () -> CloudResourceWriter.write(runContext, NO_FILTER, r -> false, List.of(
+            new CloudResourceWriter.Scope("a", Flux.error(shared)),
+            new CloudResourceWriter.Scope("b", Flux.error(shared))
+        )));
+
+        assertThat(error, is(shared));
+    }
+
+    @Test
+    void errorWithoutMessageReportsItsType() throws Exception {
+        var runContext = runContextFactory.of();
+
+        var output = CloudResourceWriter.write(runContext, NO_FILTER, r -> false, List.of(
+            new CloudResourceWriter.Scope("a", Flux.error(new NullPointerException())),
+            new CloudResourceWriter.Scope("b", Flux.just(resource("arn:1")))
+        ));
+
+        assertThat(output.getScopes().getFirst().getError(), is("java.lang.NullPointerException"));
     }
 
     @Test
