@@ -1,0 +1,159 @@
+package io.kestra.plugin.cloudproviders;
+
+import java.io.IOException;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+
+import io.kestra.core.junit.annotations.KestraTest;
+import io.kestra.core.runners.RunContext;
+import io.kestra.core.runners.RunContextFactory;
+import io.kestra.core.serializers.FileSerde;
+import io.kestra.plugin.cloudproviders.FetchOutput.Status;
+
+import jakarta.inject.Inject;
+import reactor.core.publisher.Flux;
+
+import static org.hamcrest.MatcherAssert.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.is;
+import static org.hamcrest.Matchers.nullValue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+
+@KestraTest
+class CloudResourceWriterTest {
+    private static final ResourceFilter NO_FILTER = new ResourceFilter(List.of(), List.of(), false, Map.of(), Map.of(), null);
+
+    @Inject
+    private RunContextFactory runContextFactory;
+
+    private static CloudResource resource(String id) {
+        return CloudResource.builder()
+            .provider(CloudProvider.AWS)
+            .id(id)
+            .type("ec2:instance")
+            .name(id)
+            .account("123456789012")
+            .region("eu-west-1")
+            .labels(Map.of("env", "prod"))
+            .createdAt(Instant.parse("2026-01-02T03:04:05Z"))
+            .properties(Map.of("subnetId", "subnet-1", "securityGroups", List.of("sg-1", "sg-2")))
+            .build();
+    }
+
+    private static List<CloudResource> read(RunContext runContext, FetchOutput output) throws IOException {
+        try (var input = runContext.storage().getFile(output.getUri())) {
+            return FileSerde.readAll(input, CloudResource.class).collectList().block();
+        }
+    }
+
+    @Test
+    void writesEveryRecordWithTheSharedContract() throws Exception {
+        var runContext = runContextFactory.of();
+
+        var output = CloudResourceWriter.write(runContext, NO_FILTER, r -> false, List.of(
+            new CloudResourceWriter.Scope("view-a", Flux.just(resource("arn:1"), resource("arn:2")))
+        ));
+
+        assertThat(output.getSize(), is(2L));
+        assertThat(output.getComplete(), is(true));
+        assertThat(output.getTruncated(), is(false));
+        assertThat(output.getSchemaVersion(), is(CloudResourceWriter.SCHEMA_VERSION));
+        assertThat(output.getScopes().getFirst().getStatus(), is(Status.COMPLETE));
+        assertThat(read(runContext, output), contains(resource("arn:1"), resource("arn:2")));
+    }
+
+    @Test
+    void filteredResourceBecomesIdOnlyRowAndDroppedTypeIsNotWritten() throws Exception {
+        var runContext = runContextFactory.of();
+        var filter = new ResourceFilter(List.of("ec2:*"), List.of(), false, Map.of(), Map.of(), null);
+        var otherType = resource("arn:bucket").toBuilder().type("s3:bucket").build();
+
+        var output = CloudResourceWriter.write(runContext, filter, r -> r.getId().equals("arn:default"), List.of(
+            new CloudResourceWriter.Scope("view-a", Flux.just(resource("arn:1"), resource("arn:default"), otherType))
+        ));
+
+        var rows = read(runContext, output);
+        assertThat(rows, hasSize(2));
+        var excluded = rows.get(1);
+        assertThat(excluded.isExcluded(), is(true));
+        assertThat(excluded.getId(), is("arn:default"));
+        assertThat(excluded.getType(), is("ec2:instance"));
+        assertThat(excluded.getProperties(), is(Map.of()));
+        assertThat(excluded.getLabels(), is(Map.of()));
+        assertThat(excluded.getCreatedAt(), nullValue());
+    }
+
+    @Test
+    void maxResultsTruncatesAndStopsReadingTheSource() throws Exception {
+        var runContext = runContextFactory.of();
+        var filter = new ResourceFilter(List.of(), List.of(), false, Map.of(), Map.of(), 2);
+        var neverRead = Flux.<CloudResource>defer(() -> {
+            throw new AssertionError("The second scope must not be fetched once maxResults is reached.");
+        });
+
+        var output = CloudResourceWriter.write(runContext, filter, r -> false, List.of(
+            new CloudResourceWriter.Scope("a", Flux.range(0, 1_000).map(i -> resource("arn:" + i))),
+            new CloudResourceWriter.Scope("b", neverRead)
+        ));
+
+        assertThat(output.getSize(), is(2L));
+        assertThat(output.getTruncated(), is(true));
+        assertThat(output.getComplete(), is(false));
+        assertThat(output.getScopes().get(0).getStatus(), is(Status.PARTIAL));
+        assertThat(output.getScopes().get(1).getStatus(), is(Status.PARTIAL));
+    }
+
+    @Test
+    void exactlyMaxResultsIsNotTruncated() throws Exception {
+        var runContext = runContextFactory.of();
+        var filter = new ResourceFilter(List.of(), List.of(), false, Map.of(), Map.of(), 2);
+
+        var output = CloudResourceWriter.write(runContext, filter, r -> false, List.of(
+            new CloudResourceWriter.Scope("a", Flux.just(resource("arn:1"), resource("arn:2")))
+        ));
+
+        assertThat(output.getTruncated(), is(false));
+        assertThat(output.getComplete(), is(true));
+    }
+
+    @Test
+    void failingScopeIsReportedAndOthersStillWritten() throws Exception {
+        var runContext = runContextFactory.of();
+
+        var output = CloudResourceWriter.write(runContext, NO_FILTER, r -> false, List.of(
+            new CloudResourceWriter.Scope("broken", Flux.just(resource("arn:1")).concatWith(Flux.error(new IllegalStateException("Throttled.")))),
+            new CloudResourceWriter.Scope("denied", Flux.error(new SecurityException("Access denied."))),
+            new CloudResourceWriter.Scope("ok", Flux.just(resource("arn:2")))
+        ));
+
+        assertThat(output.getSize(), is(2L));
+        assertThat(output.getComplete(), is(false));
+        assertThat(output.getScopes().get(0).getStatus(), is(Status.PARTIAL));
+        assertThat(output.getScopes().get(0).getError(), is("Throttled."));
+        assertThat(output.getScopes().get(1).getStatus(), is(Status.FAILED));
+        assertThat(output.getScopes().get(1).getError(), is("Access denied."));
+        assertThat(output.getScopes().get(2).getStatus(), is(Status.COMPLETE));
+    }
+
+    @Test
+    void everyScopeFailingFailsTheTask() {
+        var runContext = runContextFactory.of();
+
+        var error = assertThrows(SecurityException.class, () -> CloudResourceWriter.write(runContext, NO_FILTER, r -> false, List.of(
+            new CloudResourceWriter.Scope("a", Flux.error(new SecurityException("Access denied on a."))),
+            new CloudResourceWriter.Scope("b", Flux.error(new IllegalStateException("Access denied on b.")))
+        )));
+
+        assertThat(error.getMessage(), is("Access denied on a."));
+        assertThat(error.getSuppressed().length, is(1));
+    }
+
+    @Test
+    void noScopeIsRejected() {
+        assertThrows(IllegalArgumentException.class, () -> CloudResourceWriter.write(runContextFactory.of(), NO_FILTER, r -> false, List.of()));
+    }
+}
