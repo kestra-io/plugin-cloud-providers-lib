@@ -13,6 +13,7 @@ import io.kestra.core.runners.RunContext;
 import io.kestra.core.serializers.FileSerde;
 
 import reactor.core.publisher.Flux;
+import reactor.util.function.Tuple2;
 
 public final class CloudResourceService {
     public static final int SCHEMA_VERSION = 1;
@@ -20,7 +21,7 @@ public final class CloudResourceService {
     private CloudResourceService() {
     }
 
-    // resources must be lazy, so pages stop being fetched once maxResults is reached.
+    // resources must be lazy, so pages stop being fetched once maxResults is reached, and must signal on the subscribing thread.
     public record Scope(String name, Flux<CloudResource> resources) {
     }
 
@@ -53,7 +54,7 @@ public final class CloudResourceService {
 
         var truncated = new AtomicBoolean(false);
         if (filter.maxResults() != null) {
-            long max = filter.maxResults();
+            var max = filter.maxResults();
             rows = rows.index()
                 .takeWhile(indexed -> {
                     if (indexed.getT1() < max) {
@@ -62,7 +63,7 @@ public final class CloudResourceService {
                     truncated.set(true);
                     return false;
                 })
-                .map(indexed -> indexed.getT2());
+                .map(Tuple2::getT2);
         }
 
         var tempFile = runContext.workingDir().createTempFile(".ion").toFile();
@@ -115,7 +116,7 @@ public final class CloudResourceService {
             });
     }
 
-    // Reactive signals are serial and block() publishes the last writes, so plain fields are enough.
+    // Scopes signal on the subscribing thread one after another, and block() publishes the last writes, so plain fields are enough.
     private static final class ScopeState {
         private final String name;
         // Stays PARTIAL when maxResults cancels the scope before it completes.

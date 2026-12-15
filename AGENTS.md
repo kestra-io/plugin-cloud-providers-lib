@@ -39,6 +39,7 @@ of `CloudResource` requires bumping `CloudResourceService.SCHEMA_VERSION`.
 
 - `CloudResourceService.write` emits the `records` counter: the consuming task declares it with `@Metric`.
 - Pass the raw region: the record turns a blank region into `null`, so do not map global resources to `""`.
+- Each `Scope` flux must be lazy and signal on the subscribing thread (paginate synchronously), so `maxResults` stops paging and the scope state needs no locking.
 
 ### Release order
 

@@ -64,6 +64,15 @@ class ResourceFilterRenderTest {
     }
 
     @Test
+    void typeRenderedFromAnEmptyExpressionIsRejected() {
+        var options = Options.builder().includeTypes(Property.ofExpression("{{ [''] }}")).build();
+
+        var error = assertThrows(IllegalArgumentException.class, () -> ResourceFilter.of(runContextFactory.of(), options));
+
+        assertThat(error.getMessage(), is("includeTypes contains a blank entry, which matches no resource type. Remove it or set a type."));
+    }
+
+    @Test
     void zeroMaxResultsIsRejected() {
         var options = Options.builder().maxResults(Property.ofValue(0)).build();
 

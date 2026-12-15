@@ -1,8 +1,8 @@
 package io.kestra.plugin.cloudproviders.shared;
 
 import java.util.List;
-import java.util.Map;
 import java.util.Locale;
+import java.util.Map;
 
 import io.kestra.core.exceptions.IllegalVariableEvaluationException;
 import io.kestra.core.runners.RunContext;
@@ -15,15 +15,15 @@ public record ResourceFilter(
     Map<String, String> excludeLabels,
     Integer maxResults
 ) {
-    public enum Decision {
+    enum Decision {
         KEEP,
         EXCLUDE,
         DROP
     }
 
     public ResourceFilter {
-        includeTypes = List.copyOf(includeTypes);
-        excludeTypes = List.copyOf(excludeTypes);
+        includeTypes = normalizeTypes("includeTypes", includeTypes);
+        excludeTypes = normalizeTypes("excludeTypes", excludeTypes);
         labels = copyLabels("labels", labels);
         excludeLabels = copyLabels("excludeLabels", excludeLabels);
         if (maxResults != null && maxResults < 1) {
@@ -42,6 +42,16 @@ public record ResourceFilter(
         );
     }
 
+    // Lowercased once here, so matching does not allocate per resource.
+    private static List<String> normalizeTypes(String property, List<String> types) {
+        types.forEach(type -> {
+            if (type == null || type.isBlank()) {
+                throw new IllegalArgumentException("%s contains a blank entry, which matches no resource type. Remove it or set a type.".formatted(property));
+            }
+        });
+        return types.stream().map(type -> type.strip().toLowerCase(Locale.ROOT)).toList();
+    }
+
     private static Map<String, String> copyLabels(String property, Map<String, String> labels) {
         labels.forEach((key, value) -> {
             if (value == null) {
@@ -52,13 +62,17 @@ public record ResourceFilter(
     }
 
     public boolean matchesType(String type) {
-        if (!includeTypes.isEmpty() && includeTypes.stream().noneMatch(glob -> globMatches(glob, type))) {
+        if (type == null) {
             return false;
         }
-        return excludeTypes.stream().noneMatch(glob -> globMatches(glob, type));
+        var lowerType = type.toLowerCase(Locale.ROOT);
+        if (!includeTypes.isEmpty() && includeTypes.stream().noneMatch(glob -> globMatches(glob, lowerType))) {
+            return false;
+        }
+        return excludeTypes.stream().noneMatch(glob -> globMatches(glob, lowerType));
     }
 
-    public Decision decide(CloudResource resource, boolean isDefault) {
+    Decision decide(CloudResource resource, boolean isDefault) {
         if (!matchesType(resource.getType())) {
             return Decision.DROP;
         }
@@ -73,22 +87,17 @@ public record ResourceFilter(
         return hasAllLabels && !hasExcludedLabel ? Decision.KEEP : Decision.EXCLUDE;
     }
 
-    // Linear wildcard match: a glob translated to a regex backtracks exponentially on inputs like "*?*?*?X".
+    // Linear wildcard match on lowercase input: a glob translated to a regex backtracks exponentially on inputs like "*?*?*?X".
     static boolean globMatches(String glob, String value) {
-        if (value == null) {
-            return false;
-        }
-        var g = glob.toLowerCase(Locale.ROOT);
-        var v = value.toLowerCase(Locale.ROOT);
         var gi = 0;
         var vi = 0;
         var star = -1;
         var mark = 0;
-        while (vi < v.length()) {
-            if (gi < g.length() && (g.charAt(gi) == '?' || g.charAt(gi) == v.charAt(vi))) {
+        while (vi < value.length()) {
+            if (gi < glob.length() && (glob.charAt(gi) == '?' || glob.charAt(gi) == value.charAt(vi))) {
                 gi++;
                 vi++;
-            } else if (gi < g.length() && g.charAt(gi) == '*') {
+            } else if (gi < glob.length() && glob.charAt(gi) == '*') {
                 star = gi++;
                 mark = vi;
             } else if (star != -1) {
@@ -98,9 +107,9 @@ public record ResourceFilter(
                 return false;
             }
         }
-        while (gi < g.length() && g.charAt(gi) == '*') {
+        while (gi < glob.length() && glob.charAt(gi) == '*') {
             gi++;
         }
-        return gi == g.length();
+        return gi == glob.length();
     }
 }

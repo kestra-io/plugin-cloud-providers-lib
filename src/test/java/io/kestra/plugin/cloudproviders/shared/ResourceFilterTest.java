@@ -45,12 +45,11 @@ class ResourceFilterTest {
         assertThat(ResourceFilter.globMatches("ec2:i?stance", "ec2:instance"), is(true));
         assertThat(ResourceFilter.globMatches("a.b", "axb"), is(false));
         assertThat(ResourceFilter.globMatches("(.*)", "anything"), is(false));
-        assertThat(ResourceFilter.globMatches("*", null), is(false));
     }
 
     @Test
     void starsMatchAnySequenceIncludingEmpty() {
-        assertThat(ResourceFilter.globMatches("*role*", "iam:Role"), is(true));
+        assertThat(ResourceFilter.globMatches("*role*", "iam:role"), is(true));
         assertThat(ResourceFilter.globMatches("ec2:*", "ec2:"), is(true));
         assertThat(ResourceFilter.globMatches("*a*b", "xaxxbyb"), is(true));
         assertThat(ResourceFilter.globMatches("*a*b", "xaxxby"), is(false));
@@ -103,7 +102,21 @@ class ResourceFilterTest {
     }
 
     @Test
-    void maxResultsBelowOneIsRejected() {
-        assertThrows(IllegalArgumentException.class, () -> new ResourceFilter(List.of(), List.of(), false, Map.of(), Map.of(), 0));
+    void typesAreTrimmedAndLowercasedOnce() {
+        var typeFilter = filter(List.of(" S3:Bucket "), List.of("EC2:*"), Map.of(), Map.of());
+
+        assertThat(typeFilter.includeTypes(), is(List.of("s3:bucket")));
+        assertThat(typeFilter.excludeTypes(), is(List.of("ec2:*")));
+        assertThat(typeFilter.matchesType("s3:BUCKET"), is(true));
+        assertThat(typeFilter.matchesType(null), is(false));
+    }
+
+    @Test
+    void blankTypeEntryIsRejected() {
+        var includeError = assertThrows(IllegalArgumentException.class, () -> filter(List.of("s3:bucket", " "), List.of(), Map.of(), Map.of()));
+        var excludeError = assertThrows(IllegalArgumentException.class, () -> filter(List.of(), List.of(""), Map.of(), Map.of()));
+
+        assertThat(includeError.getMessage(), is("includeTypes contains a blank entry, which matches no resource type. Remove it or set a type."));
+        assertThat(excludeError.getMessage(), is("excludeTypes contains a blank entry, which matches no resource type. Remove it or set a type."));
     }
 }
