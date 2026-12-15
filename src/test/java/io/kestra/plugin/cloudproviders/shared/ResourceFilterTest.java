@@ -29,14 +29,14 @@ class ResourceFilterTest {
 
     @Test
     void emptyFilterKeepsEverything() {
-        assertThat(filter(List.of(), List.of(), Map.of(), Map.of()).decide(BUCKET, false), is(Decision.KEEP));
+        assertThat(filter(List.of(), List.of(), Map.of(), Map.of()).decide(BUCKET, r -> false), is(Decision.KEEP));
     }
 
     @Test
     void typeGlobsAreCaseInsensitiveAndExcludeWins() {
-        assertThat(filter(List.of("STORAGE.googleapis.com/*"), List.of(), Map.of(), Map.of()).decide(BUCKET, false), is(Decision.KEEP));
-        assertThat(filter(List.of("compute.googleapis.com/*"), List.of(), Map.of(), Map.of()).decide(BUCKET, false), is(Decision.DROP));
-        assertThat(filter(List.of("*"), List.of("*Bucket"), Map.of(), Map.of()).decide(BUCKET, false), is(Decision.DROP));
+        assertThat(filter(List.of("STORAGE.googleapis.com/*"), List.of(), Map.of(), Map.of()).decide(BUCKET, r -> false), is(Decision.KEEP));
+        assertThat(filter(List.of("compute.googleapis.com/*"), List.of(), Map.of(), Map.of()).decide(BUCKET, r -> false), is(Decision.DROP));
+        assertThat(filter(List.of("*"), List.of("*Bucket"), Map.of(), Map.of()).decide(BUCKET, r -> false), is(Decision.DROP));
     }
 
     @Test
@@ -79,26 +79,26 @@ class ResourceFilterTest {
 
     @Test
     void defaultResourceIsExcludedUnlessIncluded() {
-        assertThat(filter(List.of(), List.of(), Map.of(), Map.of()).decide(BUCKET, true), is(Decision.EXCLUDE));
-        assertThat(new ResourceFilter(List.of(), List.of(), true, Map.of(), Map.of(), null).decide(BUCKET, true), is(Decision.KEEP));
+        assertThat(filter(List.of(), List.of(), Map.of(), Map.of()).decide(BUCKET, r -> true), is(Decision.EXCLUDE));
+        assertThat(new ResourceFilter(List.of(), List.of(), true, Map.of(), Map.of(), null).decide(BUCKET, r -> true), is(Decision.KEEP));
     }
 
     @Test
     void typeFilterWinsOverDefaultExclusion() {
-        assertThat(filter(List.of("compute*"), List.of(), Map.of(), Map.of()).decide(BUCKET, true), is(Decision.DROP));
+        assertThat(filter(List.of("compute*"), List.of(), Map.of(), Map.of()).decide(BUCKET, r -> true), is(Decision.DROP));
     }
 
     @Test
     void labelsRequireEveryPairWithSameValue() {
-        assertThat(filter(List.of(), List.of(), Map.of("env", "prod", "team", "data"), Map.of()).decide(BUCKET, false), is(Decision.KEEP));
-        assertThat(filter(List.of(), List.of(), Map.of("env", "dev"), Map.of()).decide(BUCKET, false), is(Decision.EXCLUDE));
-        assertThat(filter(List.of(), List.of(), Map.of("owner", "x"), Map.of()).decide(BUCKET, false), is(Decision.EXCLUDE));
+        assertThat(filter(List.of(), List.of(), Map.of("env", "prod", "team", "data"), Map.of()).decide(BUCKET, r -> false), is(Decision.KEEP));
+        assertThat(filter(List.of(), List.of(), Map.of("env", "dev"), Map.of()).decide(BUCKET, r -> false), is(Decision.EXCLUDE));
+        assertThat(filter(List.of(), List.of(), Map.of("owner", "x"), Map.of()).decide(BUCKET, r -> false), is(Decision.EXCLUDE));
     }
 
     @Test
     void anyExcludeLabelPairExcludes() {
-        assertThat(filter(List.of(), List.of(), Map.of(), Map.of("env", "prod")).decide(BUCKET, false), is(Decision.EXCLUDE));
-        assertThat(filter(List.of(), List.of(), Map.of(), Map.of("env", "dev", "other", "x")).decide(BUCKET, false), is(Decision.KEEP));
+        assertThat(filter(List.of(), List.of(), Map.of(), Map.of("env", "prod")).decide(BUCKET, r -> false), is(Decision.EXCLUDE));
+        assertThat(filter(List.of(), List.of(), Map.of(), Map.of("env", "dev", "other", "x")).decide(BUCKET, r -> false), is(Decision.KEEP));
     }
 
     @Test

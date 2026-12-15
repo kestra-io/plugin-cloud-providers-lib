@@ -5,7 +5,6 @@ import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Predicate;
 
 import io.kestra.core.models.executions.metrics.Counter;
@@ -13,7 +12,6 @@ import io.kestra.core.runners.RunContext;
 import io.kestra.core.serializers.FileSerde;
 
 import reactor.core.publisher.Flux;
-import reactor.util.function.Tuple2;
 
 public final class CloudResourceService {
     public static final int SCHEMA_VERSION = 1;
@@ -39,31 +37,13 @@ public final class CloudResourceService {
         var states = scopes.stream().map(scope -> new ScopeState(scope.name())).toList();
         var tracked = new ArrayList<Flux<CloudResource>>(scopes.size());
         for (var i = 0; i < scopes.size(); i++) {
-            tracked.add(track(runContext, scopes.get(i), states.get(i)));
+            tracked.add(track(runContext, scopes.get(i), states.get(i), filter, isDefault));
         }
 
-        var rows = Flux.concat(tracked)
-            .<CloudResource>handle((resource, sink) -> {
-                switch (filter.decide(resource, isDefault.test(resource))) {
-                    case KEEP -> sink.next(resource);
-                    case EXCLUDE -> sink.next(resource.toExcluded());
-                    case DROP -> {
-                    }
-                }
-            });
-
-        var truncated = new AtomicBoolean(false);
+        var rows = Flux.concat(tracked);
+        // Stops on the last allowed row: waiting for one more would keep paging through resources the filter drops.
         if (filter.maxResults() != null) {
-            var max = filter.maxResults();
-            rows = rows.index()
-                .takeWhile(indexed -> {
-                    if (indexed.getT1() < max) {
-                        return true;
-                    }
-                    truncated.set(true);
-                    return false;
-                })
-                .map(Tuple2::getT2);
+            rows = rows.take(filter.maxResults());
         }
 
         var tempFile = runContext.workingDir().createTempFile(".ion").toFile();
@@ -81,14 +61,15 @@ public final class CloudResourceService {
             throw first;
         }
 
-        if (truncated.get()) {
+        var isTruncated = filter.maxResults() != null && size >= filter.maxResults() && states.stream().anyMatch(ScopeState::isStopped);
+        if (isTruncated) {
             states.stream()
-                .filter(state -> state.status == ResourceFetchOutput.Status.PARTIAL && state.error == null)
+                .filter(ScopeState::isStopped)
                 .forEach(state -> state.stopReason = "Stopped because maxResults was reached.");
         }
 
         var scopeResults = states.stream().map(ScopeState::toResult).toList();
-        var isComplete = !truncated.get() && scopeResults.stream().allMatch(result -> result.getStatus() == ResourceFetchOutput.Status.COMPLETE);
+        var isComplete = !isTruncated && scopeResults.stream().allMatch(result -> result.getStatus() == ResourceFetchOutput.Status.COMPLETE);
 
         runContext.metric(Counter.of("records", size));
         runContext.logger().info("Wrote {} resources from {} scopes, complete: {}", size, scopes.size(), isComplete);
@@ -96,16 +77,25 @@ public final class CloudResourceService {
         return ResourceFetchOutput.builder()
             .uri(runContext.storage().putFile(tempFile))
             .size(size)
-            .truncated(truncated.get())
+            .truncated(isTruncated)
             .complete(isComplete)
             .schemaVersion(SCHEMA_VERSION)
             .scopes(scopeResults)
             .build();
     }
 
-    private static Flux<CloudResource> track(RunContext runContext, Scope scope, ScopeState state) {
+    // Filtering runs inside the scope, so an isDefault failure is reported on that scope instead of failing the fetch.
+    private static Flux<CloudResource> track(RunContext runContext, Scope scope, ScopeState state, ResourceFilter filter, Predicate<CloudResource> isDefault) {
         return scope.resources()
             .doOnNext(resource -> state.fetched++)
+            .<CloudResource>handle((resource, sink) -> {
+                switch (filter.decide(resource, isDefault)) {
+                    case KEEP -> sink.next(resource);
+                    case EXCLUDE -> sink.next(resource.toExcluded());
+                    case DROP -> {
+                    }
+                }
+            })
             .doOnComplete(() -> state.status = ResourceFetchOutput.Status.COMPLETE)
             .onErrorResume(Exception.class, error -> {
                 state.status = state.fetched == 0 ? ResourceFetchOutput.Status.FAILED : ResourceFetchOutput.Status.PARTIAL;
@@ -127,6 +117,11 @@ public final class CloudResourceService {
 
         private ScopeState(String name) {
             this.name = name;
+        }
+
+        // Cancelled by maxResults, or never started because of it.
+        private boolean isStopped() {
+            return status == ResourceFetchOutput.Status.PARTIAL && error == null;
         }
 
         private ResourceFetchOutput.ScopeResult toResult() {

@@ -3,6 +3,7 @@ package io.kestra.plugin.cloudproviders.shared;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Predicate;
 
 import io.kestra.core.exceptions.IllegalVariableEvaluationException;
 import io.kestra.core.runners.RunContext;
@@ -71,11 +72,12 @@ public record ResourceFilter(
         return excludeTypes.stream().noneMatch(glob -> globMatches(glob, type));
     }
 
-    Decision decide(CloudResource resource, boolean isDefault) {
+    // isDefault is tested only on resources of a kept type.
+    Decision decide(CloudResource resource, Predicate<CloudResource> isDefault) {
         if (!matchesType(resource.getType())) {
             return Decision.DROP;
         }
-        if (isDefault && !includeDefaults) {
+        if (!includeDefaults && isDefault.test(resource)) {
             return Decision.EXCLUDE;
         }
         var resourceLabels = resource.getLabels();

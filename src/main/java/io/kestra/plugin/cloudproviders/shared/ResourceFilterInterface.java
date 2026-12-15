@@ -54,7 +54,7 @@ public interface ResourceFilterInterface {
         title = "Maximum number of rows to write",
         description = """
             Safety cap on the rows written, excluded ID-only rows included. Minimum 1. When unset, every resource is written.
-            When reached, the fetch stops and the output reports `truncated: true` and `complete: false`."""
+            When reached, the fetch stops on that row and the output reports `truncated: true` and `complete: false`, also when no resource was left."""
     )
     @PluginProperty(group = "processing")
     Property<Integer> getMaxResults();

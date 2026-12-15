@@ -5,6 +5,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Predicate;
 
 import org.junit.jupiter.api.Test;
 
@@ -102,7 +103,7 @@ class CloudResourceServiceTest {
             new CloudResourceService.Scope("b", neverRead)
         ));
 
-        assertThat(emitted.get(), is(3));
+        assertThat(emitted.get(), is(2));
         assertThat(output.getSize(), is(2L));
         assertThat(output.getTruncated(), is(true));
         assertThat(output.getComplete(), is(false));
@@ -112,7 +113,25 @@ class CloudResourceServiceTest {
     }
 
     @Test
-    void maxResultsReachedAtScopeBoundaryTruncatesOnTheNextScope() throws Exception {
+    void maxResultsStopsPagingWhenTheRemainingResourcesAreDropped() throws Exception {
+        var runContext = runContextFactory.of();
+        var filter = new ResourceFilter(List.of("ec2:instance"), List.of(), false, Map.of(), Map.of(), 2);
+        var pagesFetched = new AtomicInteger();
+        var bucketPages = Flux.range(0, 9)
+            .doOnNext(page -> pagesFetched.incrementAndGet())
+            .concatMapIterable(page -> List.of(resource("arn:b%d".formatted(page)).toBuilder().type("s3:bucket").build()), 1);
+
+        var output = CloudResourceService.write(runContext, filter, r -> false, List.of(
+            new CloudResourceService.Scope("a", Flux.just(resource("arn:1"), resource("arn:2")).concatWith(bucketPages))
+        ));
+
+        assertThat(output.getSize(), is(2L));
+        assertThat(output.getTruncated(), is(true));
+        assertThat(pagesFetched.get(), is(0));
+    }
+
+    @Test
+    void maxResultsReachedAtTheLastRowIsReportedTruncated() throws Exception {
         var runContext = runContextFactory.of();
         var filter = new ResourceFilter(List.of(), List.of(), false, Map.of(), Map.of(), 2);
 
@@ -123,14 +142,14 @@ class CloudResourceServiceTest {
 
         assertThat(output.getSize(), is(2L));
         assertThat(output.getTruncated(), is(true));
-        assertThat(output.getScopes().getFirst().getStatus(), is(Status.COMPLETE));
-        assertThat(output.getScopes().get(1).getStatus(), is(Status.PARTIAL));
+        assertThat(output.getComplete(), is(false));
+        assertThat(output.getScopes().get(1).getError(), is("Stopped because maxResults was reached."));
     }
 
     @Test
-    void exactlyMaxResultsIsNotTruncated() throws Exception {
+    void fewerRowsThanMaxResultsIsNotTruncated() throws Exception {
         var runContext = runContextFactory.of();
-        var filter = new ResourceFilter(List.of(), List.of(), false, Map.of(), Map.of(), 2);
+        var filter = new ResourceFilter(List.of(), List.of(), false, Map.of(), Map.of(), 3);
 
         var output = CloudResourceService.write(runContext, filter, r -> false, List.of(
             new CloudResourceService.Scope("a", Flux.just(resource("arn:1"), resource("arn:2")))
@@ -138,6 +157,29 @@ class CloudResourceServiceTest {
 
         assertThat(output.getTruncated(), is(false));
         assertThat(output.getComplete(), is(true));
+    }
+
+    @Test
+    void isDefaultIsNotTestedOnDroppedTypesAndItsErrorFailsOnlyItsScope() throws Exception {
+        var runContext = runContextFactory.of();
+        var filter = new ResourceFilter(List.of("ec2:instance"), List.of(), false, Map.of(), Map.of(), null);
+        var bucket = resource("arn:bucket").toBuilder().type("s3:bucket").build();
+        Predicate<CloudResource> isDefault = resource -> {
+            if (!resource.getType().equals("ec2:instance") || resource.getId().equals("arn:bad")) {
+                throw new IllegalStateException("unexpected resource %s".formatted(resource.getId()));
+            }
+            return false;
+        };
+
+        var output = CloudResourceService.write(runContext, filter, isDefault, List.of(
+            new CloudResourceService.Scope("a", Flux.just(resource("arn:1"), bucket, resource("arn:bad"))),
+            new CloudResourceService.Scope("b", Flux.just(resource("arn:2")))
+        ));
+
+        assertThat(read(runContext, output).stream().map(CloudResource::getId).toList(), contains("arn:1", "arn:2"));
+        assertThat(output.getScopes().getFirst().getStatus(), is(Status.PARTIAL));
+        assertThat(output.getScopes().getFirst().getError(), is("unexpected resource arn:bad"));
+        assertThat(output.getScopes().get(1).getStatus(), is(Status.COMPLETE));
     }
 
     @Test
