@@ -36,8 +36,9 @@ tasks.withType(JavaCompile).configureEach {
 
 dependencies {
     // Platform
+    // Compile-time only: the published library must not force its Kestra version on the plugins that use it.
     annotationProcessor enforcedPlatform("io.kestra:platform:$kestraVersion")
-    implementation enforcedPlatform("io.kestra:platform:$kestraVersion")
+    compileOnly enforcedPlatform("io.kestra:platform:$kestraVersion")
 
     // lombok
     annotationProcessor "org.projectlombok:lombok"
@@ -134,11 +135,6 @@ mavenPublishing {
             url = "https://github.com/kestra-io/${project.name}"
         }
     }
-}
-
-tasks.withType(GenerateModuleMetadata).configureEach {
-    // Suppression this validation error as we want to enforce the Kestra platform
-    suppressedValidationErrors.add('enforced-platform')
 }
 
 /**********************************************************************************************************************\
