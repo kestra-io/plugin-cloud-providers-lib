@@ -42,14 +42,14 @@ public record ResourceFilter(
         );
     }
 
-    // Lowercased once here, so matching does not allocate per resource.
+    // Case is kept, since some providers match exact types case-sensitively server-side.
     private static List<String> normalizeTypes(String property, List<String> types) {
         types.forEach(type -> {
             if (type == null || type.isBlank()) {
                 throw new IllegalArgumentException("%s contains a blank entry, which matches no resource type. Remove it or set a type.".formatted(property));
             }
         });
-        return types.stream().map(type -> type.strip().toLowerCase(Locale.ROOT)).toList();
+        return types.stream().map(String::strip).toList();
     }
 
     private static Map<String, String> copyLabels(String property, Map<String, String> labels) {
@@ -65,11 +65,10 @@ public record ResourceFilter(
         if (type == null) {
             return false;
         }
-        var lowerType = type.toLowerCase(Locale.ROOT);
-        if (!includeTypes.isEmpty() && includeTypes.stream().noneMatch(glob -> globMatches(glob, lowerType))) {
+        if (!includeTypes.isEmpty() && includeTypes.stream().noneMatch(glob -> globMatches(glob, type))) {
             return false;
         }
-        return excludeTypes.stream().noneMatch(glob -> globMatches(glob, lowerType));
+        return excludeTypes.stream().noneMatch(glob -> globMatches(glob, type));
     }
 
     Decision decide(CloudResource resource, boolean isDefault) {
@@ -87,8 +86,10 @@ public record ResourceFilter(
         return hasAllLabels && !hasExcludedLabel ? Decision.KEEP : Decision.EXCLUDE;
     }
 
-    // Linear wildcard match on lowercase input: a glob translated to a regex backtracks exponentially on inputs like "*?*?*?X".
-    static boolean globMatches(String glob, String value) {
+    // Linear wildcard match: a glob translated to a regex backtracks exponentially on inputs like "*?*?*?X".
+    static boolean globMatches(String rawGlob, String rawValue) {
+        var glob = rawGlob.toLowerCase(Locale.ROOT);
+        var value = rawValue.toLowerCase(Locale.ROOT);
         var gi = 0;
         var vi = 0;
         var star = -1;

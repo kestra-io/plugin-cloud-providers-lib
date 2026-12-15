@@ -49,7 +49,7 @@ class ResourceFilterTest {
 
     @Test
     void starsMatchAnySequenceIncludingEmpty() {
-        assertThat(ResourceFilter.globMatches("*role*", "iam:role"), is(true));
+        assertThat(ResourceFilter.globMatches("*role*", "iam:Role"), is(true));
         assertThat(ResourceFilter.globMatches("ec2:*", "ec2:"), is(true));
         assertThat(ResourceFilter.globMatches("*a*b", "xaxxbyb"), is(true));
         assertThat(ResourceFilter.globMatches("*a*b", "xaxxby"), is(false));
@@ -102,12 +102,13 @@ class ResourceFilterTest {
     }
 
     @Test
-    void typesAreTrimmedAndLowercasedOnce() {
-        var typeFilter = filter(List.of(" S3:Bucket "), List.of("EC2:*"), Map.of(), Map.of());
+    void typesAreTrimmedAndKeepTheirCase() {
+        var typeFilter = filter(List.of(" storage.googleapis.com/Bucket "), List.of("EC2:*"), Map.of(), Map.of());
 
-        assertThat(typeFilter.includeTypes(), is(List.of("s3:bucket")));
-        assertThat(typeFilter.excludeTypes(), is(List.of("ec2:*")));
-        assertThat(typeFilter.matchesType("s3:BUCKET"), is(true));
+        assertThat(typeFilter.includeTypes(), is(List.of("storage.googleapis.com/Bucket")));
+        assertThat(typeFilter.excludeTypes(), is(List.of("EC2:*")));
+        assertThat(typeFilter.matchesType("STORAGE.googleapis.com/bucket"), is(true));
+        assertThat(typeFilter.matchesType("ec2:instance"), is(false));
         assertThat(typeFilter.matchesType(null), is(false));
     }
 
