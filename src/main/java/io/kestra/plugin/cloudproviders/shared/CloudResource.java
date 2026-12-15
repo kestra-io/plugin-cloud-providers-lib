@@ -30,7 +30,7 @@ public class CloudResource {
     @Schema(
         title = "Account",
         description = """
-            AWS account ID, GCP project number or Azure subscription ID."""
+            AWS account ID, GCP project ID or Azure subscription ID."""
     )
     String account;
 
