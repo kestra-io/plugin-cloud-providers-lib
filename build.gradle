@@ -2,11 +2,9 @@ plugins {
     id 'io.kestra.gradle.repository-conventions' version '1.2.12'
     id "com.vanniktech.maven.publish" version "0.37.0"
     id "io.kestra.gradle.inject-bom-versions" version '1.2.12'
-    id "io.kestra.gradle.plugin-doc-lint" version '1.2.12'
     id 'java-library'
     id "idea"
     id 'jacoco'
-    id "com.gradleup.shadow" version "9.6.1"
     id 'signing'
     id 'net.researchgate.release' version '3.2.0'
 }
@@ -29,7 +27,7 @@ java {
 }
 
 group = "io.kestra.plugin"
-description = 'Plugin template for Kestra'
+description = 'Shared resource record, filter and Ion writer for the Kestra AWS, GCP and Azure resource Fetch tasks.'
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = "UTF-8"
@@ -38,17 +36,19 @@ tasks.withType(JavaCompile).configureEach {
 
 dependencies {
     // Platform
+    // Compile-time only: the published library must not force its Kestra version on the plugins that use it.
     annotationProcessor enforcedPlatform("io.kestra:platform:$kestraVersion")
-    implementation enforcedPlatform("io.kestra:platform:$kestraVersion")
+    compileOnly enforcedPlatform("io.kestra:platform:$kestraVersion")
 
     // lombok
     annotationProcessor "org.projectlombok:lombok"
     compileOnly "org.projectlombok:lombok"
 
-    // kestra
-    annotationProcessor group: "io.kestra", name: "processor", version: kestraVersion
-    compileOnly group: "io.kestra", name: "core", version: kestraVersion
-    compileOnly group: "io.kestra", name: "script", version: kestraVersion
+    // Kestra
+    compileOnly group: "io.kestra", name: "core"
+
+    // Logs
+    compileOnly 'org.slf4j:slf4j-api'
 }
 
 
@@ -68,25 +68,20 @@ dependencies {
     testAnnotationProcessor "org.projectlombok:lombok"
     testCompileOnly 'org.projectlombok:lombok'
 
-    // micronaut
-    testAnnotationProcessor "io.micronaut:micronaut-inject-java"
-    testAnnotationProcessor "io.micronaut.validation:micronaut-validation-processor"
-    testImplementation "io.micronaut.test:micronaut-test-junit5"
-    testImplementation "io.micronaut:micronaut-jackson-databind"
-
-    // test deps needed only for to have a runner
-    testAnnotationProcessor group: "io.kestra", name: "processor", version: kestraVersion
-    testImplementation group: "io.kestra", name: "core", version: kestraVersion
-    testImplementation group: "io.kestra", name: "tests", version: kestraVersion
-    testImplementation group: "io.kestra", name: "script", version: kestraVersion
-    testImplementation group: "io.kestra", name: "repository-memory", version: kestraVersion
-    testImplementation group: "io.kestra", name: "runner-memory", version: kestraVersion
-    testImplementation group: "io.kestra", name: "storage-local", version: kestraVersion
-
     // test
     testImplementation "org.junit.jupiter:junit-jupiter-engine"
     testImplementation "org.hamcrest:hamcrest"
     testImplementation "org.hamcrest:hamcrest-library"
+
+    // Kestra, to render properties through a real RunContext
+    testAnnotationProcessor "io.micronaut:micronaut-inject-java"
+    testAnnotationProcessor group: "io.kestra", name: "processor"
+    testImplementation "io.micronaut.test:micronaut-test-junit5"
+    testImplementation group: "io.kestra", name: "core"
+    testImplementation group: "io.kestra", name: "tests"
+    testImplementation group: "io.kestra", name: "storage-local"
+    testImplementation group: "io.kestra", name: "runner-memory"
+    testImplementation group: "io.kestra", name: "repository-memory"
 }
 
 /**********************************************************************************************************************\
@@ -140,28 +135,6 @@ mavenPublishing {
             url = "https://github.com/kestra-io/${project.name}"
         }
     }
-}
-
-tasks.withType(GenerateModuleMetadata).configureEach {
-    // Suppression this validation error as we want to enforce the Kestra platform
-    suppressedValidationErrors.add('enforced-platform')
-}
-
-jar {
-    manifest {
-        attributes(
-            "X-Kestra-Name": project.name,
-            "X-Kestra-Title": "Template",
-            "X-Kestra-Group": project.group + ".templates",
-            "X-Kestra-Description": project.description,
-            "X-Kestra-Version": project.version
-        )
-    }
-}
-
-shadowJar {
-    archiveClassifier.set(null)
-    mergeServiceFiles()
 }
 
 /**********************************************************************************************************************\
